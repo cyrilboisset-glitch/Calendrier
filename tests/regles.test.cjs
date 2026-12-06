@@ -303,6 +303,26 @@ const assert = require('assert');
     assert.deepStrictEqual(r.appels, ['choisir', 'copie', 'défaut']);
   });
 
+  await t('résumé des jours restants : toujours dans la barre du haut, mis à jour à chaque pose', async () => {
+    const r = await ev(() => {
+      state = defaultState(); year = 2026; yd(); render(false);
+      const lire = () => Object.fromEntries([...reste.querySelectorAll('.r')].map(e => [e.children[0].textContent, e.children[1].textContent]));
+      const out = {avant: lire(), dansHeader: !!document.querySelector('header #reste')};
+      ['2026-02-02','2026-02-03'].forEach(d => yd().leaves[d] = {t:'CPP', q:1});
+      yd().leaves['2026-03-02'] = {t:'CAN', q:4};
+      render(false);
+      out.apres = lire();
+      out.neg = reste.querySelector('.r.neg')?.children[0].textContent;
+      return out;
+    });
+    assert.strictEqual(r.dansHeader, true);
+    assert.deepStrictEqual(r.avant, {'Reste 2026': '37,03', CPP: '19', CP5: '4', CSUP: '4,5', CFE: '0,5', CFR: '1', CAN: '3', CETC: '5,03'});
+    assert.strictEqual(r.apres['Reste 2026'], '31,03');
+    assert.strictEqual(r.apres.CPP, '17');
+    assert.strictEqual(r.apres.CAN, '-1');
+    assert.strictEqual(r.neg, 'CAN');
+  });
+
   await t('réglage du dossier de sauvegarde : caché dans le navigateur', async () => {
     assert.strictEqual(await ev(() => secSauve.hidden), true);
   });

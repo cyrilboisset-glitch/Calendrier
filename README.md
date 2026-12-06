@@ -13,6 +13,9 @@ Charte couleur reprise de GOATout (noir chaud, or, cuivre ; thème clair crème)
 1. Sur le téléphone, ouvrir la page **Releases** du dépôt et télécharger `calendrier-conges.apk`.
 2. L'ouvrir et autoriser « installer des applis inconnues » pour le navigateur si Android le demande.
 
+## Jours restants
+La barre du haut (toujours visible) affiche le total des jours restants de l'année choisie, puis le reste de chaque type (CPP, CP5, CSUP…). Un reste négatif est en rouge. Toucher ce résumé ouvre le détail des soldes.
+
 ## Sauvegarde automatique
 - Chaque modification est enregistrée automatiquement dans l'appli (plus besoin d'appuyer sur **Sauvegarder**).
 - L'appli Android écrit en plus une **copie de secours** dans `Téléchargements/Calendrier congés/calendrier_conges_sauvegarde_auto.json`, quelques secondes après chaque modification et dès qu'on quitte l'appli. Ce fichier reste sur le téléphone même si l'appli est désinstallée.
