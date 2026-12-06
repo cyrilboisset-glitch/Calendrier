@@ -13,6 +13,13 @@ Charte couleur reprise de GOATout (noir chaud, or, cuivre ; thème clair crème)
 1. Sur le téléphone, ouvrir la page **Releases** du dépôt et télécharger `calendrier-conges.apk`.
 2. L'ouvrir et autoriser « installer des applis inconnues » pour le navigateur si Android le demande.
 
+## Sauvegarde automatique
+- Chaque modification est enregistrée automatiquement dans l'appli (plus besoin d'appuyer sur **Sauvegarder**).
+- L'appli Android écrit en plus une **copie de secours** dans `Téléchargements/Calendrier congés/calendrier_conges_sauvegarde_auto.json`, quelques secondes après chaque modification et dès qu'on quitte l'appli. Ce fichier reste sur le téléphone même si l'appli est désinstallée.
+- Pour la reprendre (réinstallation, nouveau téléphone après avoir copié le fichier) : bouton **Importer** → `Téléchargements` → `Calendrier congés`.
+- Un calendrier vide (après **Reset** par exemple) n'écrase jamais la copie de secours.
+- Android 8 et 9 : l'appli demande une fois l'autorisation d'accéder aux fichiers.
+
 ## Reprendre les données de la version 1
 1. Dans l'ancienne page HTML : bouton **Exporter** → fichier `.json`.
 2. Dans l'appli : bouton **Importer** → choisir ce fichier.

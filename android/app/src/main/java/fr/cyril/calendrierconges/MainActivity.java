@@ -9,13 +9,19 @@ import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.provider.CalendarContract;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.MediaStore;
 import android.print.PrintAttributes;
 import android.print.PrintManager;
 import android.speech.RecognizerIntent;
@@ -37,17 +43,34 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.TimeZone;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Appli Calendrier congés : affiche la page www/index.html et lui fournit
  * (objet JavaScript « AndroidApp ») la sauvegarde dans un fichier de l'appli,
  * l'export / import d'un fichier JSON et l'impression en PDF.
+ *
+ * Sauvegarde automatique : chaque modification est enregistrée dans l'appli,
+ * puis recopiée quelques secondes plus tard (et dès que l'appli passe en
+ * arrière-plan) dans Téléchargements/Calendrier congés/. Cette copie reste sur
+ * le téléphone même si l'appli est désinstallée ; on la reprend avec « Importer ».
  */
 public class MainActivity extends Activity {
-    private static final int REQ_EXPORT = 1, REQ_IMPORT = 2, REQ_VOICE = 3, REQ_CAL_PERM = 10;
+    private static final int REQ_EXPORT = 1, REQ_IMPORT = 2, REQ_VOICE = 3, REQ_CAL_PERM = 10, REQ_STORAGE_PERM = 11;
+    private static final String BACKUP_DIR = "Calendrier congés";
+    private static final String BACKUP_NAME = "calendrier_conges_sauvegarde_auto.json";
+    private static final long BACKUP_DELAY_MS = 3000;
     private WebView web;
     private String pendingExport;
     private String pendingCalendar;
+
+    // Copie de secours : une seule écriture à la fois, regroupée après une série de modifications
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final ExecutorService backupThread = Executors.newSingleThreadExecutor();
+    private volatile String pendingBackup;     // dernier état reçu, pas encore recopié
+    private volatile String lastBackup;        // dernier état recopié avec succès
+    private final Runnable backupTask = this::flushBackup;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -75,6 +98,22 @@ public class MainActivity extends Activity {
         });
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
         else web.loadUrl("file:///android_asset/index.html");
+
+        // Android 8 et 9 : écrire dans Téléchargements demande une autorisation (demandée une seule fois)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+                && !prefs().getBoolean("perm_demandee", false)) {
+            prefs().edit().putBoolean("perm_demandee", true).apply();
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_STORAGE_PERM);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // L'appli passe en arrière-plan (ou se ferme) : copie de secours tout de suite
+        handler.removeCallbacks(backupTask);
+        flushBackup();
     }
 
     @Override
@@ -94,6 +133,12 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == REQ_STORAGE_PERM) {
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+                web.evaluateJavascript("window.backupRetry && backupRetry()", null);
+            }
+            return;
+        }
         if (requestCode != REQ_CAL_PERM) return;
         boolean ok = results.length > 0;
         for (int r : results) ok &= r == PackageManager.PERMISSION_GRANTED;
@@ -187,6 +232,61 @@ public class MainActivity extends Activity {
 
     private File stateFile() { return new File(getFilesDir(), "calendrier.json"); }
 
+    private SharedPreferences prefs() { return getSharedPreferences("sauvegarde", MODE_PRIVATE); }
+
+    /** Lance l'écriture de la copie de secours en attente (thread dédié). */
+    private void flushBackup() {
+        final String json = pendingBackup;
+        pendingBackup = null;
+        if (json == null) return;
+        backupThread.execute(() -> {
+            if (json.equals(lastBackup)) return;   // rien de nouveau depuis la dernière copie
+            String where = writeBackup(json);
+            if (where != null) lastBackup = json;
+            js("backupDone(" + JSONObject.quote(where == null ? "" : where) + ")");
+        });
+    }
+
+    /** Écrit la copie dans Téléchargements/Calendrier congés/. Renvoie l'emplacement, ou null en cas d'échec. */
+    private String writeBackup(String json) {
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        String where = "Téléchargements › " + BACKUP_DIR;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentResolver cr = getContentResolver();
+                String saved = prefs().getString("uri", null);
+                if (saved != null) {
+                    // Le fichier déjà créé par l'appli est réécrit (s'il n'a pas été supprimé entre-temps)
+                    try (OutputStream o = cr.openOutputStream(Uri.parse(saved), "wt")) {
+                        if (o != null) { o.write(bytes); return where; }
+                    } catch (Exception ignored) { }
+                }
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, BACKUP_NAME);
+                v.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR);
+                Uri u = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                if (u == null) return null;
+                try (OutputStream o = cr.openOutputStream(u, "wt")) {
+                    if (o == null) return null;
+                    o.write(bytes);
+                }
+                prefs().edit().putString("uri", u.toString()).apply();
+                return where;
+            } else {
+                if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) return null;
+                File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), BACKUP_DIR);
+                if (!dir.isDirectory() && !dir.mkdirs()) return null;
+                File tmp = new File(dir, BACKUP_NAME + ".tmp"), f = new File(dir, BACKUP_NAME);
+                try (OutputStream o = new FileOutputStream(tmp)) { o.write(bytes); }
+                if (!tmp.renameTo(f)) return null;
+                return where;
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private void js(String code) { runOnUiThread(() -> web.evaluateJavascript(code, null)); }
 
     private class Bridge {
@@ -199,6 +299,23 @@ public class MainActivity extends Activity {
                 try (OutputStream o = new FileOutputStream(tmp)) { o.write(json.getBytes(StandardCharsets.UTF_8)); }
                 return tmp.renameTo(f);
             } catch (Exception e) { return false; }
+        }
+
+        /** Copie de secours automatique, quelques secondes après la dernière modification. */
+        @JavascriptInterface
+        public void autoBackup(String json) {
+            pendingBackup = json;
+            handler.removeCallbacks(backupTask);
+            handler.postDelayed(backupTask, BACKUP_DELAY_MS);
+        }
+
+        /** Copie de secours immédiate (bouton Sauvegarder). */
+        @JavascriptInterface
+        public void backupNow(String json) {
+            pendingBackup = json;
+            lastBackup = null;   // réécrit même si rien n'a changé
+            handler.removeCallbacks(backupTask);
+            handler.post(backupTask);
         }
 
         @JavascriptInterface

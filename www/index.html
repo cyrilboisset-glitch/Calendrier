@@ -220,7 +220,7 @@ aside.panel{align-self:start}
   <div>
     <h1>Calendrier <span>congés</span></h1>
     <div class="sub">2026–2035 · cycle matin / après-midi</div>
-    <div id="saveStatus" class="hint">Non sauvegardé</div>
+    <div id="saveStatus" class="hint">Sauvegarde automatique</div>
   </div>
   <div class="tools">
     <select id="yearSel" onchange="changeYear(+this.value)" aria-label="Année"></select>
@@ -362,17 +362,44 @@ function loadState(){
   try { const raw = readRaw(); if(raw) return migrate(JSON.parse(raw)); } catch(e){}
   return defaultState();
 }
+// Chaque modification est enregistrée automatiquement (render → save).
+// Dans l'appli Android, une copie de secours est en plus écrite dans Téléchargements/Calendrier congés/
+// (gardée même si l'appli est désinstallée ; on la reprend avec « Importer »).
+let saveOk = null, backupMsg = '';
 function saveState(show = true){
   state.currentYear = year;
   const raw = JSON.stringify(state);
   let ok = false;
   try { if(native) ok = !!native.saveState(raw); } catch(e){}
   try { localStorage.setItem(STORE, raw); ok = ok || localStorage.getItem(STORE) === raw; } catch(e){}
-  saveStatus.textContent = ok ? 'Sauvegardé sur cet appareil' : 'Sauvegarde locale bloquée : utilise Exporter';
-  if(show) toastMsg(ok ? 'Sauvegarde OK.' : 'Sauvegarde locale impossible : utilise Exporter.');
+  saveOk = ok;
+  backupCopy(raw, show);
+  showSaveStatus();
+  if(show) toastMsg(ok ? 'Sauvegarde OK.' + (native && native.backupNow && hasData() ? ' Copie de secours dans Téléchargements › Calendrier congés.' : '') : 'Sauvegarde locale impossible : utilise Exporter.', 4000);
   return ok;
 }
 function save(){ saveState(false); }
+function showSaveStatus(){
+  saveStatus.textContent = saveOk === false ? 'Sauvegarde locale bloquée : utilise Exporter'
+    : 'Sauvegarde automatique ✓' + (backupMsg ? ' · ' + backupMsg : '');
+}
+// Y a-t-il quelque chose à protéger ? (évite d'écraser la copie de secours par un calendrier vide)
+function hasData(s = state){
+  if(Object.values(s.schoolVacations || {}).some(z => Object.values(z || {}).some(a => a && a.length))) return true;
+  return Object.values(s.years || {}).some(d => ['leaves','comments','hm','agenda'].some(k => Object.keys(d[k] || {}).length)
+    || +d.cetAdj || Object.keys(BASE).some(t => d.balances && +d.balances[t] !== BASE[t]));
+}
+function backupCopy(raw, now = false){
+  if(!(native && native.autoBackup) || !hasData()) return;
+  try { now ? native.backupNow(raw) : native.autoBackup(raw); } catch(e){}
+}
+function backupRetry(){ state.currentYear = year; backupCopy(JSON.stringify(state), true); }
+// Réponse de l'appli Android : emplacement de la copie, ou '' si elle n'a pas pu être écrite
+function backupDone(where){
+  const n = new Date(), h = String(n.getHours()).padStart(2,'0') + 'h' + String(n.getMinutes()).padStart(2,'0');
+  backupMsg = where ? 'copie dans Téléchargements à ' + h : 'copie de secours impossible (utilise Exporter)';
+  showSaveStatus();
+}
 
 /* ===================== Dates, cycle, fériés ===================== */
 function iso(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
@@ -498,7 +525,12 @@ function toastMsg(x, ms = 2600){ toast.textContent = x; toast.style.display = 'b
 function init(){
   for(let y = START; y <= END; y++){ const o = document.createElement('option'); o.value = y; o.textContent = y; yearSel.appendChild(o); }
   if(window.matchMedia('(max-width:700px)').matches) secSoldes.open = false;
+  const nouveau = !readRaw();
   yd(); render(false);
+  showSaveStatus();
+  // Copie de secours dès l'ouverture (données reprises d'une version précédente de l'appli)
+  backupCopy(JSON.stringify(state));
+  if(nouveau && native) toastMsg('Données perdues après une réinstallation ? Importer → Téléchargements › Calendrier congés.', 7000);
 }
 function changeYear(y){ save(); year = clampYear(y); selected = []; yd(); render(); }
 function render(doSave = true){

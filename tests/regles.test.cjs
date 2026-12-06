@@ -222,6 +222,53 @@ const assert = require('assert');
     assert.strictEqual(r, true);
   });
 
+  await t('sauvegarde auto : copie de secours après chaque modification, jamais d’un calendrier vide', async () => {
+    const p4 = await browser.newPage();
+    p4.on('pageerror', e => errors.push(e.message));
+    p4.on('dialog', d => d.accept());
+    await p4.addInitScript(() => {
+      localStorage.clear();
+      window.copies = []; let fichier = '';
+      window.AndroidApp = { loadState: () => fichier, saveState: j => { fichier = j; return true; },
+        autoBackup: j => copies.push(['auto', j]), backupNow: j => copies.push(['now', j]) };
+    });
+    await p4.goto('file://' + path.resolve(__dirname, '../www/index.html'));
+    const r = await p4.evaluate(() => {
+      const out = {};
+      out.depart = copies.length;                       // calendrier vide : pas de copie
+      year = 2026; selected = ['2026-03-02']; openModal(); comment.value = 'Note'; saveDays();
+      out.apresNote = copies.map(c => c[0]);
+      out.contenu = JSON.parse(copies.at(-1)[1]).years['2026'].comments['2026-03-02'];
+      saveAll(); out.bouton = copies.at(-1)[0];
+      backupDone('Téléchargements › Calendrier congés'); out.statut = saveStatus.textContent;
+      backupDone(''); out.echec = saveStatus.textContent;
+      const n = copies.length; resetAll(); out.apresReset = copies.length - n;
+      return out;
+    });
+    await p4.close();
+    assert.strictEqual(r.depart, 0);
+    assert.deepStrictEqual(r.apresNote, ['auto']);
+    assert.strictEqual(r.contenu, 'Note');
+    assert.strictEqual(r.bouton, 'now');
+    assert.match(r.statut, /^Sauvegarde automatique ✓ · copie dans Téléchargements à \d\dh\d\d$/);
+    assert.match(r.echec, /impossible/);
+    assert.strictEqual(r.apresReset, 0);
+  });
+
+  await t('sauvegarde auto : données d’une version précédente recopiées dès l’ouverture', async () => {
+    const p5 = await browser.newPage();
+    p5.on('pageerror', e => errors.push(e.message));
+    await p5.addInitScript(() => {
+      window.copies = [];
+      const ancien = JSON.stringify({version: 2, currentYear: 2026, years: {2026: {leaves: {'2026-02-02': {t: 'CPP', q: 1}}}}});
+      window.AndroidApp = { loadState: () => ancien, saveState: () => true, autoBackup: j => copies.push(j), backupNow: j => copies.push(j) };
+    });
+    await p5.goto('file://' + path.resolve(__dirname, '../www/index.html'));
+    const r = await p5.evaluate(() => copies.length && JSON.parse(copies[0]).years['2026'].leaves['2026-02-02'].t);
+    await p5.close();
+    assert.strictEqual(r, 'CPP');
+  });
+
   assert.deepStrictEqual(errors, []);
   console.log(ok + ' tests OK');
   await browser.close();
