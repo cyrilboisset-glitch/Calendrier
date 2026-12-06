@@ -306,7 +306,7 @@ const assert = require('assert');
   await t('résumé des jours restants : toujours dans la barre du haut, mis à jour à chaque pose', async () => {
     const r = await ev(() => {
       state = defaultState(); year = 2026; yd(); render(false);
-      const lire = () => Object.fromEntries([...reste.querySelectorAll('.r')].map(e => [e.children[0].textContent, e.children[1].textContent]));
+      const lire = () => Object.fromEntries([...reste.querySelectorAll('.r:not(.mal)')].map(e => [e.children[0].textContent, e.children[1].textContent]));
       const out = {avant: lire(), dansHeader: !!document.querySelector('header #reste')};
       ['2026-02-02','2026-02-03'].forEach(d => yd().leaves[d] = {t:'CPP', q:1});
       yd().leaves['2026-03-02'] = {t:'CAN', q:4};
@@ -321,6 +321,51 @@ const assert = require('assert');
     assert.strictEqual(r.apres.CPP, '17');
     assert.strictEqual(r.apres.CAN, '-1');
     assert.strictEqual(r.neg, 'CAN');
+  });
+
+  await t('arrêt maladie : jours en rouge (repos compris), congé recrédité, compteur annuel', async () => {
+    const r = await ev(() => {
+      state = defaultState(); year = 2026; yd(); yd().leaves['2026-11-12'] = {t:'CPP', q:1}; render(false);
+      selected = range('2026-11-10', '2026-11-16'); openModal(); setSick(true);   // la confirmation est acceptée
+      const out = {nb: sickDays(2026).length, cpp: left('CPP'), conge: yd().leaves['2026-11-12'],
+        rouge: document.querySelector('.day[data-d="2026-11-14"]').classList.contains('maladie'),
+        texte: document.querySelector('.day[data-d="2026-11-14"] .line.mal')?.textContent};
+      selected = ['2026-11-16']; openModal(); out.retirerVisible = !unsickBtn.hidden; setSick(false);
+      out.nbApres = sickDays(2026).length;
+      out.chip = [...reste.querySelectorAll('.r.mal')].map(e => e.textContent);
+      out.garde = hasData({years: {2026: {maladie: {'2026-01-05': 1}}}});
+      return out;
+    });
+    assert.strictEqual(r.nb, 7);
+    assert.strictEqual(r.cpp, 19);
+    assert.strictEqual(r.conge, undefined);
+    assert.strictEqual(r.rouge, true);
+    assert.strictEqual(r.texte, 'Maladie');
+    assert.strictEqual(r.retirerVisible, true);
+    assert.strictEqual(r.nbApres, 6);
+    assert.strictEqual(r.chip[1], 'Arrêt 20266 j');
+    assert.strictEqual(r.garde, true);
+  });
+
+  await t('arrêt maladie : compteur de jours depuis le dernier arrêt', async () => {
+    const r = await ev(() => {
+      state = defaultState(); year = 2026; yd();
+      const out = {aucun: sickInfo('2026-12-06')};
+      ['2026-11-14','2026-11-15','2026-11-16'].forEach(d => yd().maladie[d] = 1);
+      yd().maladie['2026-12-20'] = 1;   // arrêt futur : ne compte pas encore
+      out.depuis = sickInfo('2026-12-06');
+      out.enCours = sickInfo('2026-11-15');
+      // arrêt sur deux années
+      yd(2027).maladie = {'2027-01-01': 1}; state.years[2026].maladie['2026-12-31'] = 1;
+      out.nouvelAn = sickInfo('2027-01-01');
+      out.janvier = sickInfo('2027-01-31');
+      return out;
+    });
+    assert.deepStrictEqual(r.aucun, {});
+    assert.deepStrictEqual(r.depuis, {depuis: 20});
+    assert.deepStrictEqual(r.enCours, {en: true, jour: 2});
+    assert.deepStrictEqual(r.nouvelAn, {en: true, jour: 2});
+    assert.deepStrictEqual(r.janvier, {depuis: 30});
   });
 
   await t('réglage du dossier de sauvegarde : caché dans le navigateur', async () => {

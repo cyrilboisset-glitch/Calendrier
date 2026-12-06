@@ -16,7 +16,7 @@
   --texte:#1a1713;--texte-2:#5a5246;--texte-3:#8a8173;
   --accent:#e8c15a;--accent-texte:#1a1405;--accent-trait:#8a6410;
   --cuivre:#c4673a;--or:#c99a34;--danger:#c0392b;
-  --conge:#1f9d55;--vacances:#d6336c;
+  --conge:#1f9d55;--vacances:#d6336c;--maladie:#d92626;
   --repos:#e3dac7;--travail:#fffdf8;
   --ombre:0 2px 3px rgb(40 30 10/10%),0 10px 24px rgb(40 30 10/12%);
   --rayon:16px;
@@ -30,7 +30,7 @@
     --texte:#f4efe6;--texte-2:#cfc8ba;--texte-3:#978e7f;
     --accent:#f0cf73;--accent-texte:#1a1405;--accent-trait:#f0cf73;
     --cuivre:#e9a178;--or:#f0cf73;--danger:#ff7b6b;
-    --conge:#37c27b;--vacances:#e8588a;
+    --conge:#37c27b;--vacances:#e8588a;--maladie:#ff5c5c;
     --repos:#0b0a09;--travail:#2a2620;
     --ombre:0 2px 3px rgb(0 0 0/40%),0 12px 26px rgb(0 0 0/45%);
     color-scheme:dark;
@@ -41,7 +41,7 @@
   --texte:#f4efe6;--texte-2:#cfc8ba;--texte-3:#978e7f;
   --accent:#f0cf73;--accent-texte:#1a1405;--accent-trait:#f0cf73;
   --cuivre:#e9a178;--or:#f0cf73;--danger:#ff7b6b;
-  --conge:#37c27b;--vacances:#e8588a;
+  --conge:#37c27b;--vacances:#e8588a;--maladie:#ff5c5c;
   --repos:#0b0a09;--travail:#2a2620;
   --ombre:0 2px 3px rgb(0 0 0/40%),0 12px 26px rgb(0 0 0/45%);
   color-scheme:dark;
@@ -169,6 +169,14 @@ aside.panel{align-self:start}
 .half{background:color-mix(in srgb,var(--or) 18%,var(--surface))!important;box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--or) 70%,transparent)!important}
 .half .line.lt{color:var(--or)}
 .recup .line.src{color:var(--texte-2);font-size:9.5px}
+/* Arrêt maladie : en rouge, prioritaire sur les autres couleurs */
+.maladie{background:color-mix(in srgb,var(--maladie) 22%,var(--surface))!important;box-shadow:inset 0 0 0 2px var(--maladie)!important;color:var(--texte)}
+.maladie .n{opacity:1}
+.maladie .line.mal{color:var(--maladie);font-weight:800;font-family:var(--chiffres);font-size:13px;margin-top:2px}
+.btn.maladieBtn{color:var(--maladie);border-color:color-mix(in srgb,var(--maladie) 60%,var(--ligne))}
+.reste .r.mal{border-color:color-mix(in srgb,var(--maladie) 55%,var(--ligne))}
+.reste .r.mal span{color:var(--maladie)}
+.reste .r.mal.en b{color:var(--maladie)}
 .noteDot{position:absolute;right:5px;bottom:5px;width:9px;height:9px;border-radius:50%;background:var(--cuivre);box-shadow:0 0 0 2px var(--surface)}
 .selected{outline:3px solid var(--accent-trait);outline-offset:-3px}
 .today .n{color:var(--accent-texte);background:var(--accent);border-radius:6px;padding:1px 4px;display:inline-block}
@@ -259,6 +267,7 @@ aside.panel{align-self:start}
           <span class="tag"><span class="dot" style="background:var(--repos);border:1px solid var(--ligne)"></span>Repos</span>
           <span class="tag"><span class="dot" style="background:var(--vacances)"></span>Vacances scolaires</span>
           <span class="tag"><span class="dot" style="background:var(--conge)"></span>Congé / férié chômé</span>
+          <span class="tag"><span class="dot" style="background:var(--maladie)"></span>Arrêt maladie</span>
           <span class="tag"><span class="dot" style="background:var(--cuivre)"></span>Annotation</span>
         </div>
       </div>
@@ -316,6 +325,8 @@ aside.panel{align-self:start}
     <div class="foot">
       <button class="btn" onclick="removeLeave()">Retirer congé</button>
       <button class="btn" onclick="removeNote()">Effacer annotation</button>
+      <button class="btn maladieBtn" onclick="setSick(true)">🤒 Arrêt maladie</button>
+      <button class="btn" id="unsickBtn" onclick="setSick(false)" hidden>Retirer l’arrêt maladie</button>
       <button class="btn" id="agendaBtn" onclick="syncAgendaFromModal()" hidden>📅 Synchroniser Google Agenda</button>
       <button class="btn principal" onclick="saveDays()">Enregistrer</button>
     </div>
@@ -365,7 +376,7 @@ function migrate(s){
   if(typeof s.years !== 'object') throw new Error('format');
   for(const [y, d] of Object.entries(s.years)){
     d.balances = {...BASE, ...(d.balances || {})};
-    d.leaves ??= {}; d.comments ??= {}; d.hm ??= {}; d.agenda ??= {};
+    d.leaves ??= {}; d.comments ??= {}; d.hm ??= {}; d.agenda ??= {}; d.maladie ??= {};
     // Version 1 : le CET de départ des années suivantes était figé à la création de l'année.
     // Désormais il est recalculé (report automatique) ; on part sans ajustement manuel.
     if((s.version || 1) < 2 || d.cetAdj === undefined) d.cetAdj = 0;
@@ -408,7 +419,7 @@ function showSaveStatus(){
 // Y a-t-il quelque chose à protéger ? (évite d'écraser la copie de secours par un calendrier vide)
 function hasData(s = state){
   if(Object.values(s.schoolVacations || {}).some(z => Object.values(z || {}).some(a => a && a.length))) return true;
-  return Object.values(s.years || {}).some(d => ['leaves','comments','hm','agenda'].some(k => Object.keys(d[k] || {}).length)
+  return Object.values(s.years || {}).some(d => ['leaves','comments','hm','agenda','maladie'].some(k => Object.keys(d[k] || {}).length)
     || +d.cetAdj || Object.keys(BASE).some(t => d.balances && +d.balances[t] !== BASE[t]));
 }
 function backupCopy(raw, now = false){
@@ -465,7 +476,7 @@ function holidayName(s){ const h = holidays(+s.slice(0,4)).find(h => h[0]===s); 
 
 /* ===================== Données d'une année ===================== */
 function yd(y = year){
-  if(!state.years[y]) state.years[y] = {balances:{...BASE}, leaves:{}, comments:{}, hm:{}, cetAdj:0};
+  if(!state.years[y]) state.years[y] = {balances:{...BASE}, leaves:{}, comments:{}, hm:{}, maladie:{}, cetAdj:0};
   return state.years[y];
 }
 function usage(y = year, ignore = []){
@@ -618,6 +629,7 @@ function renderBal(){
   html += `<div class="stat"><span>RECUP générées · posées</span><b>${recupGen()} · ${fmt(usage().RECUP)}</b></div>`;
   html += `<div class="stat${f.earned ? ' ok' : ''}"><span>2e fractionnement (1er nov.)</span><b>${f.earned ? 'acquis' : 'non acquis'}</b></div>`;
   html += `<div class="stat"><span>Versé au CET fin ${year}</span><b>${fmt(cetCarry(year))}</b></div>`;
+  html += `<div class="stat"><span>Jours d’arrêt maladie en ${year}</span><b>${sickDays(year).length}</b></div>`;
   if(f.invalid) html += `<div class="stat warn"><span>⚠ Un fractionnement posé n’est plus valable (CPP de janvier à avril &lt; 4,5 ou posé avant novembre).</span></div>`;
   stats.innerHTML = html;
   renderReste();
@@ -627,8 +639,55 @@ function renderReste(){
   const types = [...Object.keys(BASE), 'RECUP'].map(t => [t, left(t)]).filter(([t, l]) => l !== 0 || (t !== 'RECUP' && balance(t) !== 0));
   const total = types.reduce((a, [, l]) => a + l, 0);
   reste.innerHTML = `<span class="r tot${total < 0 ? ' neg' : ''}" title="Total des jours restants en ${year}"><span>Reste ${year}</span><b>${fmt(total)}</b></span>`
-    + types.map(([t, l]) => `<span class="r${l < 0 ? ' neg' : ''}" title="${NAMES[t]}"><span>${t}</span><b>${fmt(l)}</b></span>`).join('');
+    + types.map(([t, l]) => `<span class="r${l < 0 ? ' neg' : ''}" title="${NAMES[t]}"><span>${t}</span><b>${fmt(l)}</b></span>`).join('')
+    + sickChips();
 }
+
+/* ===================== Arrêt maladie ===================== */
+// Jours d'arrêt rangés par année : state.years[a].maladie = {'AAAA-MM-JJ': 1}. Tous les jours comptent (repos compris).
+function isSick(s){ const d = state.years[+s.slice(0,4)]; return !!(d && d.maladie && d.maladie[s]); }
+function sickDays(y){ return Object.keys((state.years[y] && state.years[y].maladie) || {}).sort(); }
+function daysBetween(a, b){ return Math.round((parse(b) - parse(a)) / 864e5); }
+// {en: true, jour: n} si arrêt aujourd'hui, {depuis: n} jours depuis le dernier jour d'arrêt, {} si aucun
+function sickInfo(today = iso(new Date())){
+  const passes = Object.keys(state.years).flatMap(y => sickDays(y)).filter(d => d <= today).sort();
+  if(!passes.length) return {};
+  const last = passes.at(-1);
+  if(last === today){
+    let n = 1, d = today;
+    while(isSick(d = iso(add(parse(d), -1)))) n++;
+    return {en: true, jour: n};
+  }
+  return {depuis: daysBetween(last, today)};
+}
+function sickChips(){
+  const i = sickInfo(), nb = sickDays(year).length;
+  const c1 = i.en ? `<span class="r mal en" title="Arrêt maladie en cours"><span>En arrêt</span><b>jour ${i.jour}</b></span>`
+    : i.depuis !== undefined ? `<span class="r mal" title="Jours écoulés depuis le dernier jour d’arrêt maladie"><span>Sans arrêt depuis</span><b>${i.depuis} j</b></span>`
+    : `<span class="r mal" title="Aucun arrêt maladie enregistré"><span>Sans arrêt</span><b>—</b></span>`;
+  return c1 + `<span class="r mal" title="Jours d’arrêt maladie en ${year} (tous les jours comptent)"><span>Arrêt ${year}</span><b>${nb} j</b></span>`;
+}
+// Bouton « Arrêt maladie » / « Retirer l'arrêt maladie » de la fenêtre de saisie
+function setSick(on){
+  if(!selected.length) return toastMsg('Aucun jour sélectionné.');
+  const c = comment.value.trim(), jours = [...selected];
+  if(on){
+    const conges = jours.filter(s => (state.years[+s.slice(0,4)] || {leaves:{}}).leaves[s]);
+    if(conges.length && confirm(conges.length + ' congé(s) posé(s) sur ces jours. Les retirer pour les recréditer ?'))
+      conges.forEach(s => delete yd(+s.slice(0,4)).leaves[s]);
+  }
+  let n = 0;
+  for(const s of jours){
+    const d = yd(+s.slice(0,4)); d.maladie ??= {};
+    if(c) d.comments[s] = c;
+    if(on && !d.maladie[s]){ d.maladie[s] = 1; n++; }
+    if(!on && d.maladie[s]){ delete d.maladie[s]; n++; }
+  }
+  modal.style.display = 'none'; selected = []; render();
+  toastMsg(on ? '🤒 Arrêt maladie : ' + n + ' jour(s) ajouté(s).' : 'Arrêt maladie retiré sur ' + n + ' jour(s).');
+}
+// Le compteur « sans arrêt depuis » avance chaque jour : mis à jour quand on revient dans l'appli
+document.addEventListener('visibilitychange', () => { if(!document.hidden) renderReste(); });
 function showSoldes(){
   secSoldes.open = true;
   const top = secSoldes.getBoundingClientRect().top + window.scrollY - document.querySelector('header').offsetHeight - 8;
@@ -713,12 +772,16 @@ function renderMonths(){
       if(selected.includes(s)) cls.push('selected');
       if(s === today) cls.push('today');
       if(l){ cls.push('leave'); if(+l.q < 1) cls.push('half'); if(l.t==='RECUP') cls.push('recup'); }
+      const mal = isSick(s);
+      if(mal) cls.push('maladie');
       // Férié chômé (travaillé selon le cycle) : affiché comme un jour de congé
       const chome = hol && sh !== 'OFF' && !l && yd().hm[s] === 'chome';
       if(chome) cls.push('leave', 'chome');
-      const title = [hol ? hol + (chome ? ' (chômé)' : '') : '', ...v.map(x => 'Vacances zone ' + x.z + ' : ' + x.n), l ? l.t + ' ' + fmt(l.q) + (l.detail ? ' – ' + l.detail : '') + (l.sourceHoliday ? ' (férié du ' + fr(l.sourceHoliday) + ')' : '') : '', note || ''].filter(Boolean).join(' · ');
+      const title = [mal ? 'Arrêt maladie' : '', hol ? hol + (chome ? ' (chômé)' : '') : '', ...v.map(x => 'Vacances zone ' + x.z + ' : ' + x.n), l ? l.t + ' ' + fmt(l.q) + (l.detail ? ' – ' + l.detail : '') + (l.sourceHoliday ? ' (férié du ' + fr(l.sourceHoliday) + ')' : '') : '', note || ''].filter(Boolean).join(' · ');
       let inner = `<div class="n">${n}</div>`;
-      if(l){
+      if(mal){
+        inner += `<div class="line mal">Maladie</div>` + (l ? `<div class="line src">${l.t} ${fmt(+l.q)}</div>` : '');
+      } else if(l){
         inner += `<div class="line lt">${l.t} ${fmt(+l.q)}</div>`;
         inner += l.t==='RECUP' && l.sourceHoliday ? `<div class="line src">↩ ${frShort(l.sourceHoliday)}</div>` : (l.detail ? `<div class="line src">${esc(l.detail)}</div>` : '');
       } else if(chome){
@@ -802,8 +865,9 @@ function openModal(){
     agendaInfo.textContent = ag.length ? '📅 Synchronisé avec Google Agenda (' + ag.length + ' rendez-vous) : les modifications seront reportées.' : ''; }
   const first = selected[0], cur = yd().leaves[first], single = selected.length === 1;
   modal.style.display = 'flex';
+  unsickBtn.hidden = !selected.some(isSick);
   mtitle.textContent = single ? fr(first) + (holidayName(first) ? ' · ' + holidayName(first) : '') : selected.length + ' jours sélectionnés';
-  msub.textContent = single ? 'Annotation et/ou congé.' : 'Période du ' + fr(selected[0]) + ' au ' + fr(selected.at(-1)) + '. Les jours de repos sont ignorés.';
+  msub.textContent = single ? 'Annotation et/ou congé.' : 'Période du ' + fr(selected[0]) + ' au ' + fr(selected.at(-1)) + '. Les jours de repos sont ignorés pour les congés (pas pour l’arrêt maladie).';
   ltype.innerHTML = '<option value="NONE">Aucun congé – annotation seulement</option>';
   [...Object.keys(BASE), 'RECUP'].forEach(t => {
     const o = document.createElement('option');

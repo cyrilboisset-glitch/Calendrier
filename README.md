@@ -16,6 +16,12 @@ Charte couleur reprise de GOATout (noir chaud, or, cuivre ; thème clair crème)
 ## Jours restants
 La barre du haut (toujours visible) affiche le total des jours restants de l'année choisie, puis le reste de chaque type (CPP, CP5, CSUP…). Un reste négatif est en rouge. Toucher ce résumé ouvre le détail des soldes.
 
+## Arrêt maladie
+- Sélectionner le jour ou la période (début puis fin), puis **🤒 Arrêt maladie** : les jours passent en rouge. Tous les jours comptent, repos compris.
+- Si des congés étaient posés sur ces jours, l'appli propose de les retirer pour les recréditer.
+- **Retirer l'arrêt maladie** (même fenêtre) enlève l'arrêt des jours sélectionnés.
+- Dans la barre du haut, toujours visibles : **Sans arrêt depuis N j** (jours écoulés depuis le dernier jour d'arrêt ; « En arrêt · jour N » pendant un arrêt) et **Arrêt AAAA : N j** (jours d'arrêt de l'année choisie).
+
 ## Sauvegarde automatique
 - Chaque modification est enregistrée automatiquement dans l'appli (plus besoin d'appuyer sur **Sauvegarder**).
 - L'appli Android écrit en plus une **copie de secours** dans `Téléchargements/Calendrier congés/calendrier_conges_sauvegarde_auto.json`, quelques secondes après chaque modification et dès qu'on quitte l'appli. Ce fichier reste sur le téléphone même si l'appli est désinstallée.
