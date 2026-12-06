@@ -16,7 +16,8 @@ Charte couleur reprise de GOATout (noir chaud, or, cuivre ; thème clair crème)
 ## Sauvegarde automatique
 - Chaque modification est enregistrée automatiquement dans l'appli (plus besoin d'appuyer sur **Sauvegarder**).
 - L'appli Android écrit en plus une **copie de secours** dans `Téléchargements/Calendrier congés/calendrier_conges_sauvegarde_auto.json`, quelques secondes après chaque modification et dès qu'on quitte l'appli. Ce fichier reste sur le téléphone même si l'appli est désinstallée.
-- Pour la reprendre (réinstallation, nouveau téléphone après avoir copié le fichier) : bouton **Importer** → `Téléchargements` → `Calendrier congés`.
+- **Choisir le dossier** : section **Sauvegarde** du panneau (appli Android) → **Choisir le dossier de sauvegarde** (sélecteur de dossier d'Android ; le choix est gardé). **Revenir au dossier par défaut** remet `Téléchargements/Calendrier congés`. La section indique le dossier et l'heure de la dernière copie.
+- Pour la reprendre (réinstallation, nouveau téléphone après avoir copié le fichier) : bouton **Importer** → dossier de sauvegarde.
 - Un calendrier vide (après **Reset** par exemple) n'écrase jamais la copie de secours.
 - Android 8 et 9 : l'appli demande une fois l'autorisation d'accéder aux fichiers.
 

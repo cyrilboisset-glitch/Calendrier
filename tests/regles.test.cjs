@@ -250,7 +250,7 @@ const assert = require('assert');
     assert.deepStrictEqual(r.apresNote, ['auto']);
     assert.strictEqual(r.contenu, 'Note');
     assert.strictEqual(r.bouton, 'now');
-    assert.match(r.statut, /^Sauvegarde automatique ✓ · copie dans Téléchargements à \d\dh\d\d$/);
+    assert.match(r.statut, /^Sauvegarde automatique ✓ · copie de secours à \d\dh\d\d$/);
     assert.match(r.echec, /impossible/);
     assert.strictEqual(r.apresReset, 0);
   });
@@ -267,6 +267,44 @@ const assert = require('assert');
     const r = await p5.evaluate(() => copies.length && JSON.parse(copies[0]).years['2026'].leaves['2026-02-02'].t);
     await p5.close();
     assert.strictEqual(r, 'CPP');
+  });
+
+  await t('réglage du dossier de sauvegarde : affiché dans l’appli, choix et retour au dossier par défaut', async () => {
+    const p6 = await browser.newPage();
+    p6.on('pageerror', e => errors.push(e.message));
+    await p6.addInitScript(() => {
+      window.appels = [];
+      const ancien = JSON.stringify({version: 2, years: {2026: {comments: {'2026-02-02': 'x'}}}});
+      window.AndroidApp = { loadState: () => ancien, saveState: () => true, autoBackup: () => {}, backupNow: () => appels.push('copie'),
+        backupFolder: () => JSON.stringify({name: 'Documents › Congés', custom: true}),
+        chooseBackupFolder: () => { appels.push('choisir');
+          setTimeout(() => { backupFolderChanged(JSON.stringify({name: 'Documents › Autre', custom: true})); backupRetry(); }, 0); },
+        resetBackupFolder: () => { appels.push('défaut');
+          setTimeout(() => backupFolderChanged(JSON.stringify({name: 'Téléchargements › Calendrier congés', custom: false})), 0); } };
+    });
+    await p6.goto('file://' + path.resolve(__dirname, '../www/index.html'));
+    const r = await p6.evaluate(async () => {
+      const attendre = () => new Promise(r => setTimeout(r, 20)), out = {};
+      out.visible = !secSauve.hidden; out.depart = backupFolder.textContent; out.btnDefaut = !backupDefaultBtn.hidden;
+      chooseBackupFolder(); await attendre(); out.choisi = backupFolder.textContent;
+      backupDone('Documents › Autre'); out.derniere = backupLast.textContent;
+      resetBackupFolder(); await attendre(); out.defaut = backupFolder.textContent; out.btnApres = !backupDefaultBtn.hidden;
+      out.appels = appels;
+      return out;
+    });
+    await p6.close();
+    assert.strictEqual(r.visible, true);
+    assert.strictEqual(r.depart, 'Documents › Congés');
+    assert.strictEqual(r.btnDefaut, true);
+    assert.strictEqual(r.choisi, 'Documents › Autre');
+    assert.match(r.derniere, /^Dernière copie : \d\dh\d\d dans Documents › Autre$/);
+    assert.strictEqual(r.defaut, 'Téléchargements › Calendrier congés');
+    assert.strictEqual(r.btnApres, false);
+    assert.deepStrictEqual(r.appels, ['choisir', 'copie', 'défaut']);
+  });
+
+  await t('réglage du dossier de sauvegarde : caché dans le navigateur', async () => {
+    assert.strictEqual(await ev(() => secSauve.hidden), true);
   });
 
   assert.deepStrictEqual(errors, []);

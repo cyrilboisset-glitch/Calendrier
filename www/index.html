@@ -273,6 +273,16 @@ aside.panel{align-self:start}
         <div id="vacList" class="vacList"></div>
       </div>
     </details>
+    <details id="secSauve" hidden>
+      <summary>Sauvegarde</summary>
+      <div class="side" style="display:flex;flex-direction:column;gap:8px">
+        <div class="hint">Les données sont enregistrées automatiquement. Une copie de secours est écrite après chaque modification dans le dossier ci-dessous ; elle reste même si l’appli est désinstallée (pour la reprendre : <b>Importer</b>).</div>
+        <div style="font-size:13px">Dossier : <b id="backupFolder">Téléchargements › Calendrier congés</b></div>
+        <button class="btn" onclick="chooseBackupFolder()">Choisir le dossier de sauvegarde</button>
+        <button class="btn" id="backupDefaultBtn" onclick="resetBackupFolder()" hidden>Revenir au dossier par défaut</button>
+        <div id="backupLast" class="hint"></div>
+      </div>
+    </details>
   </aside>
   <main class="panel">
     <h2 id="yearTitle"></h2>
@@ -375,7 +385,7 @@ function saveState(show = true){
   saveOk = ok;
   backupCopy(raw, show);
   showSaveStatus();
-  if(show) toastMsg(ok ? 'Sauvegarde OK.' + (native && native.backupNow && hasData() ? ' Copie de secours dans Téléchargements › Calendrier congés.' : '') : 'Sauvegarde locale impossible : utilise Exporter.', 4000);
+  if(show) toastMsg(ok ? 'Sauvegarde OK.' + (native && native.backupNow && hasData() ? ' Copie de secours dans ' + backupFolder.textContent + '.' : '') : 'Sauvegarde locale impossible : utilise Exporter.', 4000);
   return ok;
 }
 function save(){ saveState(false); }
@@ -397,8 +407,20 @@ function backupRetry(){ state.currentYear = year; backupCopy(JSON.stringify(stat
 // Réponse de l'appli Android : emplacement de la copie, ou '' si elle n'a pas pu être écrite
 function backupDone(where){
   const n = new Date(), h = String(n.getHours()).padStart(2,'0') + 'h' + String(n.getMinutes()).padStart(2,'0');
-  backupMsg = where ? 'copie dans Téléchargements à ' + h : 'copie de secours impossible (utilise Exporter)';
+  backupMsg = where ? 'copie de secours à ' + h : 'copie de secours impossible : rechoisis le dossier ou utilise Exporter';
+  backupLast.textContent = where ? 'Dernière copie : ' + h + ' dans ' + where : 'La dernière copie n’a pas pu être écrite dans ce dossier.';
   showSaveStatus();
+}
+
+/* Réglage : dossier de la copie de secours (appli Android) */
+function chooseBackupFolder(){ if(native && native.chooseBackupFolder) native.chooseBackupFolder(); }
+function resetBackupFolder(){ if(native && native.resetBackupFolder) native.resetBackupFolder(); }
+// Réponse de l'appli Android : {name, custom} (custom = dossier choisi, sinon dossier par défaut)
+function backupFolderChanged(r, annonce = true){
+  if(typeof r === 'string') r = JSON.parse(r);
+  backupFolder.textContent = r.name;
+  backupDefaultBtn.hidden = !r.custom;
+  if(annonce) toastMsg('Dossier de sauvegarde : ' + r.name + (hasData() ? '. Copie en cours…' : '.'), 4000);
 }
 
 /* ===================== Dates, cycle, fériés ===================== */
@@ -526,11 +548,15 @@ function init(){
   for(let y = START; y <= END; y++){ const o = document.createElement('option'); o.value = y; o.textContent = y; yearSel.appendChild(o); }
   if(window.matchMedia('(max-width:700px)').matches) secSoldes.open = false;
   const nouveau = !readRaw();
+  if(native && native.backupFolder){
+    secSauve.hidden = false;
+    try { backupFolderChanged(native.backupFolder(), false); } catch(e){}
+  }
   yd(); render(false);
   showSaveStatus();
   // Copie de secours dès l'ouverture (données reprises d'une version précédente de l'appli)
   backupCopy(JSON.stringify(state));
-  if(nouveau && native) toastMsg('Données perdues après une réinstallation ? Importer → Téléchargements › Calendrier congés.', 7000);
+  if(nouveau && native) toastMsg('Données perdues après une réinstallation ? Importer → dossier de sauvegarde (par défaut Téléchargements › Calendrier congés).', 7000);
 }
 function changeYear(y){ save(); year = clampYear(y); selected = []; yd(); render(); }
 function render(doSave = true){

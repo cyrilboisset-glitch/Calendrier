@@ -13,6 +13,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.provider.CalendarContract;
+import android.provider.DocumentsContract;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
@@ -55,9 +56,10 @@ import java.util.concurrent.Executors;
  * puis recopiée quelques secondes plus tard (et dès que l'appli passe en
  * arrière-plan) dans Téléchargements/Calendrier congés/. Cette copie reste sur
  * le téléphone même si l'appli est désinstallée ; on la reprend avec « Importer ».
+ * Le dossier se règle dans la section « Sauvegarde » (sélecteur de dossier d'Android).
  */
 public class MainActivity extends Activity {
-    private static final int REQ_EXPORT = 1, REQ_IMPORT = 2, REQ_VOICE = 3, REQ_CAL_PERM = 10, REQ_STORAGE_PERM = 11;
+    private static final int REQ_EXPORT = 1, REQ_IMPORT = 2, REQ_VOICE = 3, REQ_FOLDER = 4, REQ_CAL_PERM = 10, REQ_STORAGE_PERM = 11;
     private static final String BACKUP_DIR = "Calendrier congés";
     private static final String BACKUP_NAME = "calendrier_conges_sauvegarde_auto.json";
     private static final long BACKUP_DELAY_MS = 3000;
@@ -247,11 +249,90 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Écrit la copie dans Téléchargements/Calendrier congés/. Renvoie l'emplacement, ou null en cas d'échec. */
+    private static final String DEFAULT_FOLDER = "Téléchargements › " + BACKUP_DIR;
+
+    /** Dossier choisi dans les réglages (null : dossier par défaut). */
+    private Uri chosenFolder() {
+        String t = prefs().getString("tree", null);
+        return t == null ? null : Uri.parse(t);
+    }
+
+    /** Nom lisible du dossier, ex. « Documents › Sauvegardes » ou le nom donné par l'appli de fichiers. */
+    private String folderName(Uri tree) {
+        if (tree == null) return DEFAULT_FOLDER;
+        try {
+            String id = DocumentsContract.getTreeDocumentId(tree);
+            if ("com.android.externalstorage.documents".equals(tree.getAuthority()) && id.contains(":")) {
+                String vol = id.substring(0, id.indexOf(':')), path = id.substring(id.indexOf(':') + 1);
+                String base = "primary".equals(vol) ? "Mémoire interne" : "Carte SD";
+                return path.isEmpty() ? base : path.replace("/", " › ").replace("Download", "Téléchargements");
+            }
+            try (Cursor c = getContentResolver().query(DocumentsContract.buildDocumentUriUsingTree(tree, id),
+                    new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+                if (c != null && c.moveToFirst() && c.getString(0) != null) return c.getString(0);
+            }
+        } catch (Exception ignored) { }
+        return "dossier choisi";
+    }
+
+    private String folderJson() {
+        Uri t = chosenFolder();
+        try { return new JSONObject().put("name", folderName(t)).put("custom", t != null).toString(); }
+        catch (Exception e) { return "{\"name\":\"" + DEFAULT_FOLDER + "\",\"custom\":false}"; }
+    }
+
+    /** Change le dossier (null : dossier par défaut), prévient la page et refait une copie tout de suite. */
+    private void setFolder(Uri tree) {
+        Uri old = chosenFolder();
+        if (old != null && !old.equals(tree)) {
+            try { getContentResolver().releasePersistableUriPermission(old,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); } catch (Exception ignored) { }
+        }
+        SharedPreferences.Editor e = prefs().edit().remove("tree_doc").remove("tree_doc_for");
+        if (tree == null) e.remove("tree"); else e.putString("tree", tree.toString());
+        e.apply();
+        lastBackup = null;
+        js("backupFolderChanged(" + JSONObject.quote(folderJson()) + "); window.backupRetry && backupRetry()");
+    }
+
+    /** Écrit la copie dans le dossier choisi via le sélecteur d'Android. */
+    private String writeToFolder(Uri tree, byte[] bytes) throws Exception {
+        ContentResolver cr = getContentResolver();
+        String where = folderName(tree);
+        // 1. le fichier déjà créé dans ce dossier
+        String saved = tree.toString().equals(prefs().getString("tree_doc_for", null)) ? prefs().getString("tree_doc", null) : null;
+        if (saved != null) {
+            try (OutputStream o = cr.openOutputStream(Uri.parse(saved), "wt")) {
+                if (o != null) { o.write(bytes); return where; }
+            } catch (Exception ignored) { }
+        }
+        String dirId = DocumentsContract.getTreeDocumentId(tree);
+        Uri doc = null;
+        // 2. un fichier du même nom déjà présent (ex. après une réinstallation)
+        try (Cursor c = cr.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, dirId),
+                new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+            while (c != null && c.moveToNext()) {
+                if (BACKUP_NAME.equals(c.getString(1))) { doc = DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)); break; }
+            }
+        }
+        // 3. sinon on le crée
+        if (doc == null) doc = DocumentsContract.createDocument(cr, DocumentsContract.buildDocumentUriUsingTree(tree, dirId), "application/json", BACKUP_NAME);
+        if (doc == null) return null;
+        try (OutputStream o = cr.openOutputStream(doc, "wt")) {
+            if (o == null) return null;
+            o.write(bytes);
+        }
+        prefs().edit().putString("tree_doc", doc.toString()).putString("tree_doc_for", tree.toString()).apply();
+        return where;
+    }
+
+    /** Écrit la copie dans le dossier choisi, sinon dans Téléchargements/Calendrier congés/. Renvoie l'emplacement, ou null en cas d'échec. */
     private String writeBackup(String json) {
         byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
-        String where = "Téléchargements › " + BACKUP_DIR;
+        String where = DEFAULT_FOLDER;
         try {
+            Uri tree = chosenFolder();
+            if (tree != null) return writeToFolder(tree, bytes);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ContentResolver cr = getContentResolver();
                 String saved = prefs().getString("uri", null);
@@ -317,6 +398,31 @@ public class MainActivity extends Activity {
             handler.removeCallbacks(backupTask);
             handler.post(backupTask);
         }
+
+        /** Réglages : dossier actuel de la copie de secours, {name, custom}. */
+        @JavascriptInterface
+        public String backupFolder() { return folderJson(); }
+
+        /** Réglages : choisir le dossier de la copie de secours. */
+        @JavascriptInterface
+        public void chooseBackupFolder() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                Uri cur = chosenFolder();
+                if (cur != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    try { i.putExtra(DocumentsContract.EXTRA_INITIAL_URI,
+                            DocumentsContract.buildDocumentUriUsingTree(cur, DocumentsContract.getTreeDocumentId(cur))); } catch (Exception ignored) { }
+                }
+                try { startActivityForResult(i, REQ_FOLDER); }
+                catch (ActivityNotFoundException e) { js("toastMsg('Sélecteur de dossier indisponible sur ce téléphone.')"); }
+            });
+        }
+
+        /** Réglages : revenir au dossier par défaut (Téléchargements/Calendrier congés). */
+        @JavascriptInterface
+        public void resetBackupFolder() { runOnUiThread(() -> setFolder(null)); }
 
         @JavascriptInterface
         public String loadState() {
@@ -410,6 +516,15 @@ public class MainActivity extends Activity {
             }
             pendingExport = null;
             js("exportDone(" + ok + ")");
+        } else if (requestCode == REQ_FOLDER) {
+            if (uri == null) return;   // choix annulé : on garde le dossier actuel
+            try {
+                getContentResolver().takePersistableUriPermission(uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                setFolder(uri);
+            } catch (Exception e) {
+                js("toastMsg('Ce dossier ne peut pas être utilisé : choisis-en un autre.')");
+            }
         } else if (requestCode == REQ_VOICE) {
             ArrayList<String> r = (resultCode == RESULT_OK && data != null) ? data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) : null;
             if (r != null && !r.isEmpty()) js("onVoiceResult(" + JSONObject.quote(r.get(0)) + ")");
