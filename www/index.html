@@ -166,8 +166,11 @@ aside.panel{align-self:start}
 .schoolBadge{position:absolute;left:4px;bottom:3px;font-size:9px;font-weight:700;color:var(--vacances)}
 .leave{background:color-mix(in srgb,var(--conge) 20%,var(--surface))!important;box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--conge) 70%,transparent)!important}
 .leave .line.lt{color:var(--conge);font-weight:800;font-family:var(--chiffres);font-size:13px;margin-top:2px}
-.half{background:color-mix(in srgb,var(--or) 18%,var(--surface))!important;box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--or) 70%,transparent)!important}
-.half .line.lt{color:var(--or)}
+/* Demi-poste : même vert qu'un congé ; la moitié posée (début = haut, fin = bas) est remplie */
+.half{background:color-mix(in srgb,var(--conge) 12%,var(--surface))!important}
+.half.h-debut{background:linear-gradient(to bottom,color-mix(in srgb,var(--conge) 34%,var(--surface)) 0 50%,var(--surface) 50%)!important}
+.half.h-fin{background:linear-gradient(to top,color-mix(in srgb,var(--conge) 34%,var(--surface)) 0 50%,var(--surface) 50%)!important}
+.half .line.part{color:var(--conge);font-weight:700;font-size:10px}
 .recup .line.src{color:var(--texte-2);font-size:9.5px}
 /* Arrêt maladie : en rouge, prioritaire sur les autres couleurs */
 .maladie{background:color-mix(in srgb,var(--maladie) 22%,var(--surface))!important;box-shadow:inset 0 0 0 2px var(--maladie)!important;color:var(--texte)}
@@ -317,7 +320,8 @@ aside.panel{align-self:start}
     <div class="form">
       <div class="field" id="voiceField" hidden><label for="voiceDate">Jour du rendez-vous</label><input id="voiceDate" type="date" onchange="voiceChangeDate(this.value)"><div id="voiceHeard" class="dicte" style="margin-top:6px"></div></div>
       <div class="field"><label for="ltype">Type de congé</label><select id="ltype" onchange="qtys()"></select></div>
-      <div class="field"><label for="lqty">Quantité</label><select id="lqty"></select></div>
+      <div class="field"><label for="lqty">Quantité</label><select id="lqty" onchange="partVis()"></select></div>
+      <div class="field" id="partField" hidden><label for="lpart">Moment du demi-poste</label><select id="lpart"><option value="debut">Début de poste</option><option value="fin">Fin de poste</option></select></div>
       <div class="field" id="recupSourceField" style="display:none"><label for="recupSource">Jour férié à l’origine de la RECUP</label><select id="recupSource"></select><div id="recupHelp" class="hint"></div></div>
       <div class="field"><label for="detail">Détail du congé</label><input id="detail"></div>
       <div class="field"><label for="comment">Agenda / commentaire</label><textarea id="comment" placeholder="Ajouter une annotation…"></textarea><div id="agendaInfo" class="hint" style="margin-top:4px" hidden></div></div>
@@ -771,16 +775,19 @@ function renderMonths(){
       if(note) cls.push('hasNote');
       if(selected.includes(s)) cls.push('selected');
       if(s === today) cls.push('today');
-      if(l){ cls.push('leave'); if(+l.q < 1) cls.push('half'); if(l.t==='RECUP') cls.push('recup'); }
+      if(l){ cls.push('leave'); if(+l.q < 1) cls.push('half', l.part ? 'h-' + l.part : ''); if(l.t==='RECUP') cls.push('recup'); }
       const mal = isSick(s);
       if(mal) cls.push('maladie');
       // Férié chômé (travaillé selon le cycle) : affiché comme un jour de congé
       const chome = hol && sh !== 'OFF' && !l && yd().hm[s] === 'chome';
       if(chome) cls.push('leave', 'chome');
-      const title = [mal ? 'Arrêt maladie' : '', hol ? hol + (chome ? ' (chômé)' : '') : '', ...v.map(x => 'Vacances zone ' + x.z + ' : ' + x.n), l ? l.t + ' ' + fmt(l.q) + (l.detail ? ' – ' + l.detail : '') + (l.sourceHoliday ? ' (férié du ' + fr(l.sourceHoliday) + ')' : '') : '', note || ''].filter(Boolean).join(' · ');
+      const title = [mal ? 'Arrêt maladie' : '', hol ? hol + (chome ? ' (chômé)' : '') : '', ...v.map(x => 'Vacances zone ' + x.z + ' : ' + x.n), l ? l.t + ' ' + fmt(l.q) + (+l.q < 1 && l.part ? ' (' + PARTS[l.part].toLowerCase() + ')' : '') + (l.detail ? ' – ' + l.detail : '') + (l.sourceHoliday ? ' (férié du ' + fr(l.sourceHoliday) + ')' : '') : '', note || ''].filter(Boolean).join(' · ');
       let inner = `<div class="n">${n}</div>`;
       if(mal){
         inner += `<div class="line mal">Maladie</div>` + (l ? `<div class="line src">${l.t} ${fmt(+l.q)}</div>` : '');
+      } else if(l && +l.q < 1){
+        inner += `<div class="line lt">${l.t} ½</div>`;
+        inner += l.part ? `<div class="line part">${l.part === 'fin' ? 'Fin' : 'Début'}</div>` : (l.detail ? `<div class="line src">${esc(l.detail)}</div>` : '');
       } else if(l){
         inner += `<div class="line lt">${l.t} ${fmt(+l.q)}</div>`;
         inner += l.t==='RECUP' && l.sourceHoliday ? `<div class="line src">↩ ${frShort(l.sourceHoliday)}</div>` : (l.detail ? `<div class="line src">${esc(l.detail)}</div>` : '');
@@ -823,7 +830,7 @@ function showSummary(m){
   sumSub.textContent = nb ? nb + ' rendez-vous sur ' + jours.length + ' jour(s) · touche un jour pour l’ouvrir' : '';
   sumList.innerHTML = !jours.length ? '<div class="rvide">Aucun rendez-vous ce mois-ci.</div>' : jours.map(j => {
     const dt = parse(j.d), sh = shift(dt), l = yd().leaves[j.d], hol = holidayName(j.d);
-    const info = [l ? 'Congé ' + l.t : sh === 'AM' ? 'Travail le matin' : sh === 'PM' ? 'Travail l’après-midi' : 'Repos', hol].filter(Boolean).join(' · ');
+    const info = [l ? 'Congé ' + l.t + (+l.q < 1 ? ' ½' + (l.part ? ' ' + PARTS[l.part].toLowerCase() : '') : '') : sh === 'AM' ? 'Travail le matin' : sh === 'PM' ? 'Travail l’après-midi' : 'Repos', hol].filter(Boolean).join(' · ');
     return `<div class="rjour" data-d="${j.d}"><div class="rdate${j.d < today ? ' past' : ''}"><span>${dt.toLocaleDateString('fr-FR', {weekday:'short'})}</span><b>${dt.getDate()}</b></div>`
       + `<div><div class="rinfo">${esc(info)}</div>${j.lignes.map(x => {
           const reste = x.h ? x.t.replace(/^\s*\d{1,2}\s*[h:]\s*(\d{2})?\s*[–-]?\s*/i, '') : x.t;
@@ -880,13 +887,19 @@ function openModal(){
   comment.placeholder = single ? 'Ajouter une annotation…' : 'Laisser vide pour garder les annotations existantes';
   qtys();
   if(single && cur){ lqty.value = String(cur.q); if(cur.t==='RECUP' && cur.sourceHoliday) recupSource.value = cur.sourceHoliday; }
+  lpart.value = single && cur && cur.part ? cur.part : 'debut';
+  partVis();
 }
+// Choix « début / fin de poste » affiché seulement pour un demi-poste
+function partVis(){ partField.hidden = !(ltype.value !== 'NONE' && +lqty.value === 0.5); }
+const PARTS = {debut: 'Début de poste', fin: 'Fin de poste'};
 function qtys(){
   const t = ltype.value;
   recupSourceField.style.display = t==='RECUP' ? 'block' : 'none';
-  if(t === 'NONE'){ lqty.innerHTML = '<option value="0">Non applicable</option>'; lqty.disabled = true; detail.disabled = true; return; }
+  if(t === 'NONE'){ lqty.innerHTML = '<option value="0">Non applicable</option>'; lqty.disabled = true; detail.disabled = true; partVis(); return; }
   lqty.disabled = false; detail.disabled = false;
   lqty.innerHTML = (t==='CETC' || t==='RECUP') ? '<option value="1">Poste complet</option>' : '<option value="1">Poste complet</option><option value="0.5">Demi-poste</option>';
+  partVis();
   if(t === 'RECUP'){
     recupSource.innerHTML = '';
     if(selected.length !== 1){
@@ -925,6 +938,7 @@ function saveDays(noAutoSync){
     if(err){ refus.push(frShort(s) + ' : ' + err); continue; }
     const item = {t, q, detail: detail.value.trim()};
     if(t === 'RECUP') item.sourceHoliday = recupSource.value;
+    if(q < 1) item.part = lpart.value;
     yd().leaves[s] = item; count++;
   }
   modal.style.display = 'none';

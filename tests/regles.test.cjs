@@ -368,6 +368,30 @@ const assert = require('assert');
     assert.deepStrictEqual(r.janvier, {depuis: 30});
   });
 
+  await t('demi-poste : choix début / fin de poste, visible sur le calendrier, vert comme un congé', async () => {
+    const r = await ev(() => {
+      state = defaultState(); year = 2026; yd(); render(false);
+      const out = {};
+      selected = ['2026-11-18']; openModal();
+      ltype.value = 'CPP'; qtys(); out.cacheComplet = partField.hidden;
+      lqty.value = '0.5'; partVis(); out.visibleDemi = !partField.hidden;
+      lpart.value = 'fin'; saveDays();
+      out.stocke = yd().leaves['2026-11-18'];
+      const c = document.querySelector('.day[data-d="2026-11-18"]');
+      out.classes = ['leave', 'half', 'h-fin'].every(k => c.classList.contains(k));
+      out.texte = [...c.querySelectorAll('.line')].map(e => e.textContent);
+      selected = ['2026-11-18']; openModal(); out.rouvert = [lqty.value, lpart.value, !partField.hidden];
+      cancelSel();
+      return out;
+    });
+    assert.strictEqual(r.cacheComplet, true);
+    assert.strictEqual(r.visibleDemi, true);
+    assert.deepStrictEqual(r.stocke, {t: 'CPP', q: 0.5, detail: '', part: 'fin'});
+    assert.strictEqual(r.classes, true);
+    assert.deepStrictEqual(r.texte, ['CPP ½', 'Fin']);
+    assert.deepStrictEqual(r.rouvert, ['0.5', 'fin', true]);
+  });
+
   await t('réglage du dossier de sauvegarde : caché dans le navigateur', async () => {
     assert.strictEqual(await ev(() => secSauve.hidden), true);
   });

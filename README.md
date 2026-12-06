@@ -16,6 +16,9 @@ Charte couleur reprise de GOATout (noir chaud, or, cuivre ; thème clair crème)
 ## Jours restants
 La barre du haut (toujours visible) affiche le total des jours restants de l'année choisie, puis le reste de chaque type (CPP, CP5, CSUP…). Un reste négatif est en rouge. Toucher ce résumé ouvre le détail des soldes.
 
+## Demi-poste
+Quantité **Demi-poste** → choisir **Début de poste** ou **Fin de poste**. Sur le calendrier, le demi-poste est en vert comme un congé ; la moitié haute de la case est remplie pour un début de poste, la moitié basse pour une fin (mention « Début » / « Fin »).
+
 ## Arrêt maladie
 - Sélectionner le jour ou la période (début puis fin), puis **🤒 Arrêt maladie** : les jours passent en rouge. Tous les jours comptent, repos compris.
 - Si des congés étaient posés sur ces jours, l'appli propose de les retirer pour les recréditer.
