@@ -392,6 +392,87 @@ const assert = require('assert');
     assert.deepStrictEqual(r.rouvert, ['0.5', 'fin', true]);
   });
 
+  await t('widget : périodes de congés regroupées, rendez-vous triés, rien du passé', async () => {
+    const r = await ev(() => {
+      state = defaultState(); year = 2026; yd(); yd(2027);
+      // jeu. 31/12 repos, 1er janvier repos : le congé continue d'une année sur l'autre
+      ['2027-01-04','2027-01-05','2027-01-06'].forEach(d => yd(2027).leaves[d] = {t:'CPP', q:1});
+      yd(2026).leaves['2026-03-02'] = {t:'CPP', q:1};
+      yd(2027).leaves['2027-01-12'] = {t:'CSUP', q:.5, part:'fin'};
+      yd(2027).maladie = {'2027-01-20': 1, '2027-01-21': 1};
+      yd(2027).comments['2027-01-05'] = '16h – Garage\n9h30 – Dentiste';
+      yd(2026).comments['2026-02-01'] = 'passé';
+      return widgetData('2026-12-30');
+    });
+    assert.deepStrictEqual(r.conges.map(c => [c.a, c.b]), [['2027-01-04','2027-01-06'], ['2027-01-12','2027-01-12'], ['2027-01-20','2027-01-21']]);
+    assert.match(r.conges[0].s, /^4 janv\. → 6 janv\. CPP$/);
+    assert.match(r.conges[1].s, /CSUP ½ fin$/);
+    assert.match(r.conges[2].s, /Maladie$/);
+    assert.strictEqual(r.rdv.length, 2);
+    assert.match(r.rdv[0].s, /9h30 Dentiste$/);
+    assert.match(r.rdv[1].s, /16h00 Garage$|16h Garage$/);
+  });
+
+  await t('dictée d’un congé : type, période, demi-poste, arrêt ; un rendez-vous reste un rendez-vous', async () => {
+    const r = await ev(() => {
+      const now = new Date(2026, 11, 30), p = x => parseLeave(x, now);
+      return {
+        periode: p('Pose un congé CPP du 3 au 7 février'),
+        aCheval: p('congé principal du 28 décembre au 2 janvier'),
+        demi: p('demi-poste CSUP fin de poste le 12 janvier'),
+        jours: p('un jour de congé du lundi au mercredi'),
+        arret: p('arrêt maladie demain'),
+        rdv: p('rendez-vous dentiste mardi à 14 h 30'),
+        rdv2: p('rdv médecin pour maladie lundi'),
+        cet: p('garage cet après-midi')
+      };
+    });
+    assert.deepStrictEqual(r.periode, {maladie: false, type: 'CPP', q: 1, part: 'debut', a: '2027-02-03', b: '2027-02-07'});
+    assert.deepStrictEqual([r.aCheval.a, r.aCheval.b], ['2026-12-28', '2027-01-02']);
+    assert.deepStrictEqual(r.demi, {maladie: false, type: 'CSUP', q: .5, part: 'fin', a: '2027-01-12', b: '2027-01-12'});
+    assert.deepStrictEqual([r.jours.type, r.jours.a, r.jours.b], [null, '2027-01-04', '2027-01-06']);
+    assert.deepStrictEqual([r.arret.maladie, r.arret.a], [true, '2026-12-31']);
+    assert.deepStrictEqual([r.rdv, r.rdv2, r.cet], [null, null, null]);
+  });
+
+  await t('dictée d’un congé : la saisie est pré-remplie puis enregistrée', async () => {
+    const r = await ev(() => {
+      state = defaultState(); year = 2027; yd(); render(false);
+      onVoiceResult('demi-poste CPP fin de poste le 12 janvier 2027');
+      const vu = [ltype.value, lqty.value, lpart.value, voiceDateBox.hidden];
+      saveDays();
+      return {vu, conge: yd().leaves['2027-01-12']};
+    });
+    assert.deepStrictEqual(r.vu, ['CPP', '0.5', 'fin', true]);
+    assert.deepStrictEqual(r.conge, {t: 'CPP', q: .5, detail: '', part: 'fin'});
+  });
+
+  await t('mise à jour : copie de secours d’abord, page ouverte seulement après confirmation ; widget alimenté', async () => {
+    const p7 = await browser.newPage();
+    p7.on('pageerror', e => errors.push(e.message));
+    const questions = [];
+    p7.on('dialog', d => { questions.push(d.message()); d.accept(); });
+    await p7.addInitScript(() => {
+      window.appels = []; window.widget = null;
+      const ancien = JSON.stringify({version: 2, years: {2027: {comments: {'2027-01-05': 'x'}}}});
+      window.AndroidApp = { loadState: () => ancien, saveState: () => true, autoBackup: () => {},
+        backupNow: () => { appels.push('copie'); setTimeout(() => backupDone(window.echec ? '' : 'Documents'), 0); },
+        updateWidget: j => { widget = JSON.parse(j); }, appVersion: () => '2.0.11', openUpdate: () => appels.push('ouvrir') };
+    });
+    await p7.goto('file://' + path.resolve(__dirname, '../www/index.html'));
+    const attendre = () => p7.waitForTimeout(50);
+    await p7.evaluate(() => miseAJour()); await attendre();
+    const ok1 = await p7.evaluate(() => ({appels: appels.slice(), widget}));
+    await p7.evaluate(() => { appels.length = 0; window.echec = true; miseAJour(); }); await attendre();
+    const ko = await p7.evaluate(() => appels.slice());
+    await p7.close();
+    assert.deepStrictEqual(ok1.appels, ['copie', 'ouvrir']);
+    assert.match(questions[0], /Données copiées dans Documents[\s\S]*2\.0\.11/);
+    assert.deepStrictEqual(ko, ['copie']);
+    assert.match(questions[1], /échoué/);
+    assert.ok(Array.isArray(ok1.widget.rdv) && Array.isArray(ok1.widget.conges));
+  });
+
   await t('réglage du dossier de sauvegarde : caché dans le navigateur', async () => {
     assert.strictEqual(await ev(() => secSauve.hidden), true);
   });

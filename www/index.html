@@ -298,13 +298,15 @@ aside.panel{align-self:start}
       </div>
     </details>
     <details id="secSauve" hidden>
-      <summary>Sauvegarde</summary>
+      <summary>Sauvegarde et mise à jour</summary>
       <div class="side" style="display:flex;flex-direction:column;gap:8px">
         <div class="hint">Les données sont enregistrées automatiquement. Une copie de secours est écrite après chaque modification dans le dossier ci-dessous ; elle reste même si l’appli est désinstallée (pour la reprendre : <b>Importer</b>).</div>
         <div style="font-size:13px">Dossier : <b id="backupFolder">Téléchargements › Calendrier congés</b></div>
         <button class="btn" onclick="chooseBackupFolder()">Choisir le dossier de sauvegarde</button>
         <button class="btn" id="backupDefaultBtn" onclick="resetBackupFolder()" hidden>Revenir au dossier par défaut</button>
         <div id="backupLast" class="hint"></div>
+        <button class="btn principal" onclick="miseAJour()">⬆ Mise à jour</button>
+        <div class="hint">Copie d’abord les données, puis ouvre la page de la dernière version.</div>
       </div>
     </details>
   </aside>
@@ -318,7 +320,7 @@ aside.panel{align-self:start}
   <div class="card">
     <div class="chead"><div><b id="mtitle"></b><div id="msub" class="hint"></div></div><button class="btn petit" onclick="cancelSel()" aria-label="Fermer">✕</button></div>
     <div class="form">
-      <div class="field" id="voiceField" hidden><label for="voiceDate">Jour du rendez-vous</label><input id="voiceDate" type="date" onchange="voiceChangeDate(this.value)"><div id="voiceHeard" class="dicte" style="margin-top:6px"></div></div>
+      <div class="field" id="voiceField" hidden><div id="voiceDateBox"><label for="voiceDate">Jour du rendez-vous</label><input id="voiceDate" type="date" onchange="voiceChangeDate(this.value)"></div><div id="voiceHeard" class="dicte" style="margin-top:6px"></div></div>
       <div class="field"><label for="ltype">Type de congé</label><select id="ltype" onchange="qtys()"></select></div>
       <div class="field"><label for="lqty">Quantité</label><select id="lqty" onchange="partVis()"></select></div>
       <div class="field" id="partField" hidden><label for="lpart">Moment du demi-poste</label><select id="lpart"><option value="debut">Début de poste</option><option value="fin">Fin de poste</option></select></div>
@@ -336,7 +338,7 @@ aside.panel{align-self:start}
     </div>
   </div>
 </div>
-<button id="micBtn" class="mic" onclick="startVoice()" aria-label="Dicter un rendez-vous" title="Dicter un rendez-vous">
+<button id="micBtn" class="mic" onclick="startVoice()" aria-label="Dicter un rendez-vous ou un congé" title="Dicter un rendez-vous ou un congé">
   <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5"/></svg>
 </button>
 <div id="summary" class="modal" onclick="if(event.target===this)closeSummary()">
@@ -411,6 +413,7 @@ function saveState(show = true){
   try { localStorage.setItem(STORE, raw); ok = ok || localStorage.getItem(STORE) === raw; } catch(e){}
   saveOk = ok;
   backupCopy(raw, show);
+  pushWidget();
   showSaveStatus();
   if(show) toastMsg(ok ? 'Sauvegarde OK.' + (native && native.backupNow && hasData() ? ' Copie de secours dans ' + backupFolder.textContent + '.' : '') : 'Sauvegarde locale impossible : utilise Exporter.', 4000);
   return ok;
@@ -437,6 +440,57 @@ function backupDone(where){
   backupMsg = where ? 'copie de secours à ' + h : 'copie de secours impossible : rechoisis le dossier ou utilise Exporter';
   backupLast.textContent = where ? 'Dernière copie : ' + h + ' dans ' + where : 'La dernière copie n’a pas pu être écrite dans ce dossier.';
   showSaveStatus();
+  if(majEnAttente){ majEnAttente = false; setTimeout(() => proposerMaj(where), 0); }
+}
+
+/* Bouton « Mise à jour » : copie de secours d'abord, puis page de téléchargement de la dernière version */
+let majEnAttente = false;
+function miseAJour(){
+  if(!(native && native.openUpdate)) return toastMsg('La mise à jour se fait depuis l’appli Android.');
+  saveState(false);
+  if(hasData() && native.backupNow){ majEnAttente = true; toastMsg('Copie de secours en cours…'); native.backupNow(JSON.stringify(state)); }
+  else proposerMaj(null);
+}
+function proposerMaj(where){
+  if(where === '') return alert('La copie de secours a échoué. Utilise « Exporter » (ou rechoisis le dossier de sauvegarde), puis réessaie.');
+  const v = native.appVersion ? native.appVersion() : '';
+  if(confirm((where ? 'Données copiées dans ' + where + '.\n' : '') + (v ? 'Version installée : ' + v + '.\n' : '')
+    + 'Ouvrir la page de la dernière version ? Installe-la par-dessus, sans désinstaller l’appli.')) native.openUpdate();
+}
+
+/* ===================== Widget (appli Android) ===================== */
+// Congés, fériés chômés, arrêts et rendez-vous à partir d'aujourd'hui ; le widget n'affiche que les 4 prochaines semaines
+function jourCourt(s, semaine){ return parse(s).toLocaleDateString('fr-FR', semaine ? {weekday:'short', day:'numeric', month:'short'} : {day:'numeric', month:'short'}); }
+function widgetData(today = iso(new Date())){
+  const jours = [], rdv = [];
+  for(const d of Object.values(state.years)){
+    for(const [s, l] of Object.entries(d.leaves || {})) if(!isSick(s))
+      jours.push({s, k: l.t + (+l.q < 1 ? ' ½' + (l.part ? (l.part === 'fin' ? ' fin' : ' début') : '') : ''), seul: +l.q < 1});
+    for(const s of Object.keys(d.maladie || {})) jours.push({s, k: 'Maladie'});
+    for(const [s, m] of Object.entries(d.hm || {})) if(m === 'chome' && worked(s) && !(d.leaves || {})[s] && !isSick(s)) jours.push({s, k: 'Chômé'});
+    for(const [s, c] of Object.entries(d.comments || {})) if(s >= today)
+      c.split('\n').map(x => x.trim()).filter(Boolean).forEach(t => {
+        const h = heureDe(t), titre = h ? t.replace(/^\s*\d{1,2}\s*[h:]\s*(\d{2})?\s*[–-]?\s*/i, '') : t;
+        rdv.push({a: s, b: s, tri: s + (h || '99'), s: jourCourt(s, true) + (h ? ' ' + h.replace(':', 'h') : '') + ' ' + titre});
+      });
+  }
+  // Jours qui se suivent (repos compris entre les deux) et de même nature : une seule période
+  const suite = (a, b) => { for(let x = iso(add(parse(a), 1)); x < b; x = iso(add(parse(x), 1))) if(worked(x)) return false; return true; };
+  const periodes = [];
+  jours.sort((a, b) => a.s < b.s ? -1 : 1).forEach(j => {
+    const p = periodes.at(-1);
+    if(p && p.k === j.k && !j.seul && suite(p.b, j.s)) p.b = j.s;
+    else periodes.push({a: j.s, b: j.s, k: j.k});
+  });
+  return {
+    conges: periodes.filter(p => p.b >= today).map(p => ({a: p.a, b: p.b,
+      s: (p.a === p.b ? jourCourt(p.a, true) : jourCourt(p.a) + ' → ' + jourCourt(p.b)) + ' ' + p.k})),
+    rdv: rdv.sort((a, b) => a.tri < b.tri ? -1 : 1).map(({a, b, s}) => ({a, b, s}))
+  };
+}
+function pushWidget(){
+  if(!(native && native.updateWidget)) return;
+  try { native.updateWidget(JSON.stringify(widgetData())); } catch(e){}
 }
 
 /* Réglage : dossier de la copie de secours (appli Android) */
@@ -583,6 +637,7 @@ function init(){
   showSaveStatus();
   // Copie de secours dès l'ouverture (données reprises d'une version précédente de l'appli)
   backupCopy(JSON.stringify(state));
+  pushWidget();
   if(nouveau && native) toastMsg('Données perdues après une réinstallation ? Importer → dossier de sauvegarde (par défaut Téléchargements › Calendrier congés).', 7000);
 }
 function changeYear(y){ save(); year = clampYear(y); selected = []; yd(); render(); }
@@ -1070,6 +1125,69 @@ function parseVoice(txt, now = new Date()){
   }
   return {date: valid(date) ? iso(date) : null, time};
 }
+// Congé ou arrêt dicté : « pose un congé CPP du 3 au 7 février », « demi-poste CSUP fin de poste vendredi »
+const TYPES_DITS = [['CPP', /\b(cpp|c p p|conges? principa(l|ux))\b/], ['CP5', /\b(cp ?5|c p 5|cinquieme semaine|5e semaine)\b/],
+  ['CSUP', /\b(c ?sup|c s u p)\b/], ['CFE', /\b(cfe|c f e)\b/], ['CFR', /\b(cfr|c f r|fractionnement)\b/],
+  ['CAN', /\b(c a n|anciennete)\b/], ['CETC', /\b(cetc|c e t c|c e t|compte epargne)\b/], ['RECUP', /\b(recup|recuperation)\b/]];
+function normalise(txt){ return ' ' + txt.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, "'").replace(/\s+/g, ' ') + ' '; }
+function parsePeriode(t, now){
+  const mois = Object.keys(MOIS).join('|'), today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let m = t.match(new RegExp('\\bdu\\s+' + NUM + '(?:\\s+(' + mois + '))?(?:\\s+(20\\d\\d))?\\s+(?:au|jusqu\'au)\\s+' + NUM + '(?:\\s+(' + mois + '))?(?:\\s+(20\\d\\d))?'));
+  if(m){
+    const d1 = num(m[1]), d2 = num(m[4]);
+    let b;
+    if(m[5]){
+      b = new Date(m[6] ? +m[6] : today.getFullYear(), MOIS[m[5]], d2);
+      if(!m[6] && b < today) b.setFullYear(b.getFullYear() + 1);
+    } else {
+      b = new Date(today.getFullYear(), today.getMonth(), d2);
+      if(b < today) b = new Date(today.getFullYear(), today.getMonth() + 1, d2);
+    }
+    const a = new Date(m[3] ? +m[3] : b.getFullYear(), m[2] ? MOIS[m[2]] : b.getMonth(), d1);
+    if(a > b){ if(m[2]) a.setFullYear(a.getFullYear() - 1); else a.setMonth(a.getMonth() - 1); }
+    return [iso(a), iso(b)];
+  }
+  m = t.match(/\bdu\s+(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\s+(?:au|jusqu'au)\s+(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b/);
+  if(m){
+    const i = JOURS.indexOf(m[1]), j = JOURS.indexOf(m[2]), cur = (today.getDay() + 6) % 7;
+    const a = add(today, ((i - cur + 7) % 7) || 7);
+    return [iso(a), iso(add(a, (j - i + 7) % 7))];
+  }
+  return null;
+}
+// null si la phrase est un rendez-vous
+function parseLeave(txt, now = new Date()){
+  const t = normalise(txt);
+  if(/\b(rendez[- ]vous|rdv)\b/.test(t)) return null;
+  const maladie = /\b(arret (de )?(travail|maladie)|en maladie|arret du medecin)\b/.test(t);
+  const type = (TYPES_DITS.find(([, r]) => r.test(t)) || [null])[0];
+  const demi = /\bdemi[- ](poste|journee)\b|\bune demi\b/.test(t);
+  if(!maladie && !type && !demi && !/\bconges?\b/.test(t)) return null;
+  let p = parsePeriode(t, now);
+  if(!p){ const d = parseVoice(txt, now).date; p = d ? [d, d] : null; }
+  return {maladie, type, q: demi ? .5 : 1, part: /\bfin de (poste|journee)\b/.test(t) ? 'fin' : 'debut', a: p && p[0], b: p && p[1]};
+}
+function openVoiceLeave(l, txt){
+  let a = l.a, b = l.b;
+  const guessed = !a || +a.slice(0,4) < START || +a.slice(0,4) > END;
+  if(guessed){ a = iso(new Date()); if(+a.slice(0,4) < START) a = START + '-01-01'; b = a; }
+  const coupe = a.slice(0,4) !== b.slice(0,4);
+  if(coupe) b = a.slice(0,4) + '-12-31';
+  modal.style.display = 'none';
+  if(+a.slice(0,4) !== year){ save(); year = +a.slice(0,4); yd(); }
+  selected = range(a, b); render(false); openModal();
+  if(!l.maladie){
+    ltype.value = l.type || 'CPP'; qtys();
+    if(l.q < 1 && [...lqty.options].some(o => o.value === '0.5')){ lqty.value = '0.5'; lpart.value = l.part; }
+    partVis();
+  }
+  voiceField.hidden = false; voiceDateBox.hidden = true;
+  voiceHeard.textContent = (guessed ? '⚠ Date non reconnue : ferme et touche le jour voulu. ' : '')
+    + (!l.maladie && !l.type ? '⚠ Type non reconnu : CPP proposé, à vérifier. ' : '')
+    + (coupe ? '⚠ Période arrêtée au 31 décembre : saisis janvier à part. ' : '') + '« ' + txt + ' »';
+  msub.textContent = l.maladie ? 'Arrêt dicté : vérifie puis touche 🤒 Arrêt maladie.' : 'Congé dicté : vérifie puis touche Enregistrer.';
+  const cell = document.querySelector(`.day[data-d="${a}"]`); if(cell) cell.scrollIntoView({block:'center'});
+}
 function voiceNote(txt, time){
   const phrase = txt.trim().replace(/^./, c => c.toUpperCase());
   return (time ? time.replace(':', 'h') + ' – ' : '') + phrase;
@@ -1094,6 +1212,8 @@ function onVoiceResult(txt){
   micBtn.classList.remove('ecoute');
   txt = (txt || '').trim();
   if(!txt) return toastMsg('Je n’ai rien entendu.');
+  const conge = parseLeave(txt);
+  if(conge) return openVoiceLeave(conge, txt);
   const p = parseVoice(txt);
   let d = p.date, guessed = false;
   if(!d || +d.slice(0,4) < START || +d.slice(0,4) > END){ d = iso(new Date()); guessed = true; if(+d.slice(0,4) < START || +d.slice(0,4) > END) d = START + '-01-01'; }
@@ -1106,7 +1226,7 @@ function openVoiceDay(d, guessed){
   selected = [d]; render(false); openModal();
   const old = yd().comments[d];
   comment.value = old ? old + '\n' + voiceNoteText : voiceNoteText;
-  voiceField.hidden = false; voiceDate.value = d;
+  voiceField.hidden = false; voiceDateBox.hidden = false; voiceDate.value = d;
   voiceHeard.textContent = (guessed ? '⚠ Date non reconnue, choisis le jour. ' : '') + '« ' + voiceText + ' »';
   msub.textContent = 'Rendez-vous dicté : vérifie puis touche Enregistrer.';
   const cell = document.querySelector(`.day[data-d="${d}"]`); if(cell) cell.scrollIntoView({block:'center'});

@@ -27,6 +27,7 @@ import android.print.PrintAttributes;
 import android.print.PrintManager;
 import android.speech.RecognizerIntent;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -57,6 +58,9 @@ import java.util.concurrent.Executors;
  * arrière-plan) dans Téléchargements/Calendrier congés/. Cette copie reste sur
  * le téléphone même si l'appli est désinstallée ; on la reprend avec « Importer ».
  * Le dossier se règle dans la section « Sauvegarde » (sélecteur de dossier d'Android).
+ *
+ * Le widget (WidgetProvider) affiche les quatre prochaines semaines ; ses boutons ouvrent
+ * l'appli sur la dictée ou sur la mise à jour.
  */
 public class MainActivity extends Activity {
     private static final int REQ_EXPORT = 1, REQ_IMPORT = 2, REQ_VOICE = 3, REQ_FOLDER = 4, REQ_CAL_PERM = 10, REQ_STORAGE_PERM = 11;
@@ -66,6 +70,9 @@ public class MainActivity extends Activity {
     private WebView web;
     private String pendingExport;
     private String pendingCalendar;
+    private boolean pageReady;
+    private String pendingAction;     // bouton du widget, à exécuter quand la page est chargée
+    private static final String UPDATE_URL = "https://github.com/cyrilboisset-glitch/Calendrier/releases/latest";
 
     // Copie de secours : une seule écriture à la fois, regroupée après une série de modifications
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -89,7 +96,15 @@ public class MainActivity extends Activity {
         s.setTextZoom(100);
 
         web.addJavascriptInterface(new Bridge(), "AndroidApp");
+        // Sans cela, Android ignore les boîtes de confirmation de la page (Reset, arrêt maladie, mise à jour)
+        web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                pageReady = true;
+                runPendingAction();
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
@@ -99,7 +114,11 @@ public class MainActivity extends Activity {
             }
         });
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
-        else web.loadUrl("file:///android_asset/index.html");
+        else {
+            // Ouverture depuis un bouton du widget (pas depuis la liste des applis récentes)
+            if ((getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) pendingAction = getIntent().getAction();
+            web.loadUrl("file:///android_asset/index.html");
+        }
 
         // Android 8 et 9 : écrire dans Téléchargements demande une autorisation (demandée une seule fois)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
@@ -108,6 +127,21 @@ public class MainActivity extends Activity {
             prefs().edit().putBoolean("perm_demandee", true).apply();
             requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_STORAGE_PERM);
         }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        pendingAction = intent.getAction();
+        runPendingAction();
+    }
+
+    private void runPendingAction() {
+        if (!pageReady || pendingAction == null) return;
+        String a = pendingAction;
+        pendingAction = null;
+        if (WidgetProvider.ACTION_VOICE.equals(a)) js("startVoice()");
+        else if (WidgetProvider.ACTION_UPDATE.equals(a)) js("miseAJour()");
     }
 
     @Override
@@ -424,6 +458,31 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void resetBackupFolder() { runOnUiThread(() -> setFolder(null)); }
 
+        /** Liste des congés et rendez-vous à venir, pour le widget. */
+        @JavascriptInterface
+        public void updateWidget(String json) {
+            try {
+                File tmp = new File(getFilesDir(), WidgetProvider.FILE + ".tmp");
+                try (OutputStream o = new FileOutputStream(tmp)) { o.write(json.getBytes(StandardCharsets.UTF_8)); }
+                if (tmp.renameTo(new File(getFilesDir(), WidgetProvider.FILE))) WidgetProvider.refresh(getApplicationContext());
+            } catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface
+        public String appVersion() {
+            try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+            catch (Exception e) { return ""; }
+        }
+
+        /** Ouvre la page de la dernière version dans le navigateur. */
+        @JavascriptInterface
+        public void openUpdate() {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(UPDATE_URL))); }
+                catch (ActivityNotFoundException e) { js("toastMsg('Aucun navigateur pour ouvrir la page de mise à jour.')"); }
+            });
+        }
+
         @JavascriptInterface
         public String loadState() {
             try {
@@ -538,7 +597,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static String read(InputStream in) throws Exception {
+    static String read(InputStream in) throws Exception {
         ByteArrayOutputStream b = new ByteArrayOutputStream();
         byte[] buf = new byte[8192];
         int n;

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Congés</string>
+    <string name="widget_nom">Congés et rendez-vous (4 semaines)</string>
+    <string name="widget_micro">Dicter un rendez-vous ou un congé</string>
 </resources>

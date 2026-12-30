@@ -25,6 +25,18 @@ Quantité **Demi-poste** → choisir **Début de poste** ou **Fin de poste**. Su
 - **Retirer l'arrêt maladie** (même fenêtre) enlève l'arrêt des jours sélectionnés.
 - Dans la barre du haut, toujours visibles : **Sans arrêt depuis N j** (jours écoulés depuis le dernier jour d'arrêt ; « En arrêt · jour N » pendant un arrêt) et **Arrêt AAAA : N j** (jours d'arrêt de l'année choisie).
 
+## Widget (appli Android)
+Ajouter : appui long sur l'écran d'accueil → **Widgets** → **Congés**. Le widget occupe 4 colonnes sur 2 lignes.
+- Ligne 1 : congés, fériés chômés et arrêts des 4 prochaines semaines, avec le bouton **micro**.
+- Ligne 2 : rendez-vous des 4 prochaines semaines, avec le bouton **Mise à jour**.
+- Toucher le texte ouvre l'appli. Après une installation, ouvrir l'appli une fois pour remplir le widget.
+
+## Dictée
+Le micro (appli ou widget) comprend les rendez-vous (« rendez-vous dentiste mardi à 14 h 30 ») et les congés (« congé CPP du 3 au 7 février », « demi-poste CSUP fin de poste le 12 janvier », « arrêt maladie demain »). La saisie est pré-remplie ; rien n'est enregistré avant validation.
+
+## Mise à jour sans perte
+Bouton **Mise à jour** (widget, ou section « Sauvegarde et mise à jour ») : l'appli écrit d'abord la copie de secours puis ouvre la page de la dernière version. Installer l'APK **par-dessus** l'appli, sans la désinstaller.
+
 ## Sauvegarde automatique
 - Chaque modification est enregistrée automatiquement dans l'appli (plus besoin d'appuyer sur **Sauvegarder**).
 - L'appli Android écrit en plus une **copie de secours** dans `Téléchargements/Calendrier congés/calendrier_conges_sauvegarde_auto.json`, quelques secondes après chaque modification et dès qu'on quitte l'appli. Ce fichier reste sur le téléphone même si l'appli est désinstallée.

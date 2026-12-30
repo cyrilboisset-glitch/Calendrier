@@ -2,4 +2,10 @@
 <resources>
     <color name="fond">#0f0e0d</color>
     <color name="or">#f0cf73</color>
+    <color name="w_fond">#1c1a17</color>
+    <color name="w_texte">#f4efe6</color>
+    <color name="w_titre">#f0cf73</color>
+    <color name="w_bouton">#f0cf73</color>
+    <color name="w_bouton_texte">#1a1405</color>
+    <color name="w_ligne">#3a342c</color>
 </resources>

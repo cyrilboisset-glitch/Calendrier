@@ -3,4 +3,10 @@
     <color name="fond">#f6f1e7</color>
     <color name="or">#c99a34</color>
     <color name="icone_fond">#0f0e0d</color>
+    <color name="w_fond">#fffdf8</color>
+    <color name="w_texte">#1d1a14</color>
+    <color name="w_titre">#8a6410</color>
+    <color name="w_bouton">#e8c25a</color>
+    <color name="w_bouton_texte">#1a1405</color>
+    <color name="w_ligne">#e3dac7</color>
 </resources>
